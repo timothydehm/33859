@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cleveland Vacant Land</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #ffffff;
+            color: #000000;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            line-height: 1.4;
+        }
+
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid #e0e0e0;
+            padding: 1rem 2rem;
+            z-index: 1000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 1.2rem;
+            font-weight: 300;
+            letter-spacing: 0.5px;
+        }
+
+        .counter {
+            position: fixed;
+            right: 2rem;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.9rem;
+            color: #666;
+            font-weight: 300;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            border: 1px solid #e0e0e0;
+            z-index: 1001;
+        }
+
+        .main-content {
+            margin-top: 60px;
+            padding: 1rem;
+            display: flex;
+            justify-content: center;
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(10, 80px);
+            gap: 2px;
+            width: 75%;
+            max-width: 75%;
+            justify-content: center;
+        }
+
+        .image-card {
+            position: relative;
+            background: #f5f5f5;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            aspect-ratio: 1;
+            border: 1px solid #e0e0e0;
+        }
+
+
+        .image-card img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: opacity 0.3s ease;
+        }
+
+        .image-card.loading img {
+            opacity: 0;
+        }
+
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 2000;
+            cursor: pointer;
+        }
+
+        .modal-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            max-width: 90vw;
+            max-height: 90vh;
+            cursor: default;
+        }
+
+        .modal img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            color: white;
+            font-size: 2rem;
+            cursor: pointer;
+            z-index: 2001;
+            background: rgba(0, 0, 0, 0.5);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s ease;
+        }
+
+        .modal-close:hover {
+            background: rgba(0, 0, 0, 0.8);
+        }
+
+        .loading-message {
+            text-align: center;
+            padding: 2rem;
+            color: #666;
+            font-size: 0.9rem;
+            font-weight: 300;
+        }
+
+        @media (max-width: 768px) {
+            .header {
+                padding: 0.75rem 1rem;
+            }
+
+            .header h1 {
+                font-size: 1rem;
+            }
+
+            .counter {
+                right: 1rem;
+                font-size: 0.8rem;
+                padding: 0.4rem 0.8rem;
+            }
+
+            .main-content {
+                padding: 0.5rem;
+            }
+
+            .grid-container {
+                grid-template-columns: repeat(10, 60px);
+                gap: 1px;
+                width: 90%;
+                max-width: 90%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <h1>Cleveland Vacant Land</h1>
+    </header>
+
+    <div class="counter" id="counter">0 parcels</div>
+
+    <main class="main-content">
+        <div class="grid-container" id="gridContainer">
+            <div class="loading-message" id="loadingMessage">
+                Loading...
+            </div>
+        </div>
+    </main>
+
+    <div class="modal" id="modal">
+        <div class="modal-close" id="modalClose">&times;</div>
+        <div class="modal-content">
+            <img id="modalImage" src="" alt="Full size image">
+        </div>
+    </div>
+
+    <script>
+        class ClevelandVacantLandExplorer {
+            constructor() {
+                this.imageUrls = [];
+                this.currentBatch = 0;
+                this.batchSize = 500;
+                this.loadedImages = 0;
+                this.totalImages = 0;
+                this.observer = null;
+                this.gridContainer = document.getElementById('gridContainer');
+                this.counter = document.getElementById('counter');
+                this.modal = document.getElementById('modal');
+                this.modalImage = document.getElementById('modalImage');
+                this.modalClose = document.getElementById('modalClose');
+                this.loadingMessage = document.getElementById('loadingMessage');
+                
+                this.init();
+            }
+
+            init() {
+                this.setupModal();
+                this.setupIntersectionObserver();
+                this.loadAllImages();
+            }
+
+            setupModal() {
+                this.modalClose.addEventListener('click', () => this.closeModal());
+                this.modal.addEventListener('click', (e) => {
+                    if (e.target === this.modal) {
+                        this.closeModal();
+                    }
+                });
+
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') {
+                        this.closeModal();
+                    }
+                });
+            }
+
+            setupIntersectionObserver() {
+                this.observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            const img = entry.target.querySelector('img');
+                            if (img && img.dataset.src) {
+                                img.src = img.dataset.src;
+                                img.removeAttribute('data-src');
+                                entry.target.classList.remove('loading');
+                            }
+                        }
+                    });
+                }, {
+                    rootMargin: '200px'
+                });
+            }
+
+            async loadAllImages() {
+                try {
+                    const response = await fetch('cleveland_vacant_parcels.csv');
+                    const text = await response.text();
+                    const urls = this.parseUrls(text);
+                    this.imageUrls = urls.filter(url => url.startsWith('http'));
+                    this.totalImages = this.imageUrls.length;
+                    this.currentBatch = 0;
+                    this.loadedImages = 0;
+                    
+                    this.updateCounter();
+                    this.clearGrid();
+                    this.loadNextBatch();
+                } catch (error) {
+                    console.error('Error loading CSV:', error);
+                    // Fallback to sample images if CSV can't be loaded
+                    this.loadSampleImages();
+                }
+            }
+
+            parseUrls(text) {
+                const lines = text.split('\n');
+                const urls = [];
+                
+                for (const line of lines) {
+                    // Handle CSV format - look for URLs in quotes
+                    const urlMatch = line.match(/"https?:\/\/[^"]+"/g);
+                    if (urlMatch) {
+                        urls.push(...urlMatch.map(url => url.replace(/"/g, '')));
+                    } else if (line.trim().startsWith('http')) {
+                        // Handle plain text format
+                        urls.push(line.trim());
+                    }
+                }
+                
+                return urls;
+            }
+
+            loadSampleImages() {
+                // Sample images from the CSV data
+                const sampleUrls = [
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a47a2ee3da8a872bd6fd86/9a0dbded0004183c.jpg?t=1671723565',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a47a6e89301f099d881e9b/56dedad9a1bafb78.jpg?t=1671723628',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a47ab0d4a1af08983f1665/d6c629713a73e930.jpg?t=1671723694',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a47b43a99e65f7c3b38c17/cb3cdf8b239b54f0.jpg?t=1671723841',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a498acd4a1af6559c98124/b2994408f14e2a6e.jpg?t=1671731369',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a49b2bcef0af0d795fdf98/54f9edef993d14ac.jpg?t=1671732009',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a49ae9cef0af07a95fdf8d/71f4eb97f696a900.jpg?t=1671731942',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63a49a7dd4a1afb29878519a/11561deec23d1af9.jpg?t=1671731835',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63aefcaf89301f1b2d9c74b7/fd9ef70186a36d31.jpg?t=1672412333',
+                    'https://wdwot.s3.amazonaws.com/blextoid/63aefcaf89301f1b2d9c74b7/fd9ef70186a36d31.jpg?t=1672412333'
+                ];
+                
+                this.imageUrls = sampleUrls;
+                this.totalImages = sampleUrls.length;
+                this.currentBatch = 0;
+                this.loadedImages = 0;
+                
+                this.updateCounter();
+                this.clearGrid();
+                this.loadNextBatch();
+            }
+
+            clearGrid() {
+                this.gridContainer.innerHTML = '';
+                this.loadingMessage.style.display = 'none';
+            }
+
+            loadNextBatch() {
+                const startIndex = this.currentBatch * this.batchSize;
+                const endIndex = Math.min(startIndex + this.batchSize, this.imageUrls.length);
+                
+                if (startIndex >= this.imageUrls.length) {
+                    return;
+                }
+
+                for (let i = startIndex; i < endIndex; i++) {
+                    this.createImageCard(this.imageUrls[i], i + 1);
+                }
+
+                this.currentBatch++;
+                
+                // Set up scroll listener for next batch
+                if (endIndex < this.imageUrls.length) {
+                    this.setupScrollListener();
+                }
+            }
+
+            createImageCard(url, imageNumber) {
+                const card = document.createElement('div');
+                card.className = 'image-card loading';
+                
+                const img = document.createElement('img');
+                img.dataset.src = url;
+                img.alt = `Vacant land parcel ${imageNumber}`;
+                
+                card.appendChild(img);
+                
+                card.addEventListener('click', () => this.openModal(url));
+                
+                this.gridContainer.appendChild(card);
+                this.observer.observe(card);
+                this.loadedImages++;
+                this.updateCounter();
+            }
+
+            setupScrollListener() {
+                const handleScroll = () => {
+                    const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+                    const windowHeight = window.innerHeight;
+                    const documentHeight = document.documentElement.scrollHeight;
+                    
+                    if (scrollTop + windowHeight >= documentHeight - 1000) {
+                        window.removeEventListener('scroll', handleScroll);
+                        this.loadNextBatch();
+                    }
+                };
+                
+                window.addEventListener('scroll', handleScroll);
+            }
+
+            updateCounter() {
+                this.counter.textContent = `${this.loadedImages.toLocaleString()} parcels`;
+            }
+
+            openModal(url) {
+                this.modalImage.src = url;
+                this.modal.style.display = 'block';
+                document.body.style.overflow = 'hidden';
+            }
+
+            closeModal() {
+                this.modal.style.display = 'none';
+                document.body.style.overflow = 'auto';
+                this.modalImage.src = '';
+            }
+        }
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', () => {
+            new ClevelandVacantLandExplorer();
+        });
+    </script>
+</body>
+</html>
