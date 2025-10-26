@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cleveland Vacant Land</title>
+    <link rel="preconnect" href="https://wdwot.s3.amazonaws.com">
+    <link rel="dns-prefetch" href="https://wdwot.s3.amazonaws.com">
     <style>
         * {
             margin: 0;
@@ -80,18 +82,32 @@
             border: 1px solid #e0e0e0;
         }
 
-
         .image-card img {
             width: 100%;
             height: 100%;
             object-fit: cover;
             transition: opacity 0.3s ease;
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: crisp-edges;
         }
 
         .image-card.loading img {
             opacity: 0;
         }
 
+        .image-card.error {
+            background: #ffebee;
+        }
+
+        .image-card.error::after {
+            content: '✕';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #c62828;
+            font-size: 1.5rem;
+        }
 
         .modal {
             display: none;
@@ -206,7 +222,7 @@
             constructor() {
                 this.imageUrls = [];
                 this.currentBatch = 0;
-                this.batchSize = 500;
+                this.batchSize = 300;
                 this.loadedImages = 0;
                 this.totalImages = 0;
                 this.observer = null;
@@ -247,15 +263,29 @@
                         if (entry.isIntersecting) {
                             const img = entry.target.querySelector('img');
                             if (img && img.dataset.src) {
-                                img.src = img.dataset.src;
-                                img.removeAttribute('data-src');
-                                entry.target.classList.remove('loading');
+                                this.loadImage(img, entry.target);
                             }
                         }
                     });
                 }, {
-                    rootMargin: '200px'
+                    rootMargin: '400px',
+                    threshold: 0.01
                 });
+            }
+
+            loadImage(img, card) {
+                const tempImg = new Image();
+                tempImg.onload = () => {
+                    img.src = tempImg.src;
+                    img.removeAttribute('data-src');
+                    card.classList.remove('loading');
+                    this.observer.unobserve(card);
+                };
+                tempImg.onerror = () => {
+                    card.classList.add('error');
+                    this.observer.unobserve(card);
+                };
+                tempImg.src = img.dataset.src;
             }
 
             async loadAllImages() {
@@ -273,7 +303,6 @@
                     this.loadNextBatch();
                 } catch (error) {
                     console.error('Error loading CSV:', error);
-                    // Fallback to sample images if CSV can't be loaded
                     this.loadSampleImages();
                 }
             }
@@ -283,12 +312,10 @@
                 const urls = [];
                 
                 for (const line of lines) {
-                    // Handle CSV format - look for URLs in quotes
                     const urlMatch = line.match(/"https?:\/\/[^"]+"/g);
                     if (urlMatch) {
                         urls.push(...urlMatch.map(url => url.replace(/"/g, '')));
                     } else if (line.trim().startsWith('http')) {
-                        // Handle plain text format
                         urls.push(line.trim());
                     }
                 }
@@ -297,7 +324,6 @@
             }
 
             loadSampleImages() {
-                // Sample images from the CSV data
                 const sampleUrls = [
                     'https://wdwot.s3.amazonaws.com/blextoid/63a47a2ee3da8a872bd6fd86/9a0dbded0004183c.jpg?t=1671723565',
                     'https://wdwot.s3.amazonaws.com/blextoid/63a47a6e89301f099d881e9b/56dedad9a1bafb78.jpg?t=1671723628',
@@ -334,53 +360,79 @@
                     return;
                 }
 
-                for (let i = startIndex; i < endIndex; i++) {
-                    this.createImageCard(this.imageUrls[i], i + 1);
-                }
+                requestAnimationFrame(() => {
+                    const fragment = document.createDocumentFragment();
+                    
+                    for (let i = startIndex; i < endIndex; i++) {
+                        const card = this.createImageCardElement(this.imageUrls[i], i + 1);
+                        fragment.appendChild(card);
+                    }
+                    
+                    this.gridContainer.appendChild(fragment);
+                    
+                    const newCards = this.gridContainer.querySelectorAll('.image-card.loading');
+                    newCards.forEach(card => this.observer.observe(card));
+                    
+                    this.updateCounter();
+                });
 
                 this.currentBatch++;
                 
-                // Set up scroll listener for next batch
                 if (endIndex < this.imageUrls.length) {
                     this.setupScrollListener();
                 }
             }
 
-            createImageCard(url, imageNumber) {
+            createImageCardElement(url, imageNumber) {
                 const card = document.createElement('div');
                 card.className = 'image-card loading';
                 
                 const img = document.createElement('img');
-                img.dataset.src = url;
+                const optimizedUrl = this.optimizeImageUrl(url);
+                img.dataset.src = optimizedUrl;
                 img.alt = `Vacant land parcel ${imageNumber}`;
+                img.loading = 'lazy';
+                img.decoding = 'async';
                 
                 card.appendChild(img);
-                
                 card.addEventListener('click', () => this.openModal(url));
                 
-                this.gridContainer.appendChild(card);
-                this.observer.observe(card);
                 this.loadedImages++;
-                this.updateCounter();
+                
+                return card;
+            }
+
+            optimizeImageUrl(url) {
+                return url;
             }
 
             setupScrollListener() {
+                let rafId = null;
+                
                 const handleScroll = () => {
-                    const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
-                    const windowHeight = window.innerHeight;
-                    const documentHeight = document.documentElement.scrollHeight;
+                    if (rafId) return;
                     
-                    if (scrollTop + windowHeight >= documentHeight - 1000) {
-                        window.removeEventListener('scroll', handleScroll);
-                        this.loadNextBatch();
-                    }
+                    rafId = requestAnimationFrame(() => {
+                        const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+                        const windowHeight = window.innerHeight;
+                        const documentHeight = document.documentElement.scrollHeight;
+                        
+                        if (scrollTop + windowHeight >= documentHeight - 1500) {
+                            window.removeEventListener('scroll', handleScroll);
+                            this.loadNextBatch();
+                        }
+                        
+                        rafId = null;
+                    });
                 };
                 
-                window.addEventListener('scroll', handleScroll);
+                window.addEventListener('scroll', handleScroll, { passive: true });
             }
 
             updateCounter() {
-                this.counter.textContent = `${this.loadedImages.toLocaleString()} parcels`;
+                requestAnimationFrame(() => {
+                    this.counter.textContent = `${this.loadedImages.toLocaleString()} parcels`;
+                });
             }
 
             openModal(url) {
@@ -396,7 +448,6 @@
             }
         }
 
-        // Initialize the application
         document.addEventListener('DOMContentLoaded', () => {
             new ClevelandVacantLandExplorer();
         });
